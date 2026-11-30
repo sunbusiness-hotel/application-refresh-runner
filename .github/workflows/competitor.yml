@@ -42,9 +42,9 @@ jobs:
               with tempfile.TemporaryDirectory() as directory:
                   archive = zipfile.ZipFile(io.BytesIO(source))
                   expected = {'run.py', 'competitor_capacity.py', 'competitor_research.py', 'competitor_feed.py',
-                    'mapping.json', 'short-names.json'}
-                  if set(archive.namelist()) != expected:
-                      raise ValueError('Invalid source archive')
+                    'room_averages.py', 'mapping.json', 'short-names.json'}
+                  if len(archive.namelist()) != len(expected) or set(archive.namelist()) != expected:
+                      raise SystemExit('Collector package does not match the approved file list')
                   archive.extractall(directory)
                   subprocess.run(['python3','run.py'], cwd=directory, check=True, timeout=52*60)
           except Exception:
