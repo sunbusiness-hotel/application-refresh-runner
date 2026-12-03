@@ -33,12 +33,23 @@ jobs:
           COMPETITOR_REPAIR_DATE: ${{ inputs.repair_date }}
         run: |
           python3 - <<'PY'
-          import io, os, subprocess, tempfile, urllib.request, zipfile
+          import io, os, subprocess, tempfile, urllib.error, urllib.request, zipfile
+          stage = 'download_package'
           try:
               req = urllib.request.Request(os.environ['COMPETITOR_URL'] + '/internal/source.zip',
                   headers={'Authorization':'Bearer ' + os.environ['COMPETITOR_TOKEN'], 'User-Agent':'application-refresh/1.0'})
-              with urllib.request.urlopen(req, timeout=30) as response:
-                  source = response.read()
+              for attempt in (1, 2):
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as response:
+                          source = response.read()
+                      break
+                  except urllib.error.HTTPError:
+                      raise
+                  except (TimeoutError, ConnectionResetError, urllib.error.URLError) as error:
+                      if attempt == 2 or not isinstance(getattr(error, 'reason', error), (TimeoutError, ConnectionResetError)):
+                          raise
+                      print('Package download interrupted; retrying read once', flush=True)
+              stage = 'validate_package'
               with tempfile.TemporaryDirectory() as directory:
                   archive = zipfile.ZipFile(io.BytesIO(source))
                   expected = {'run.py', 'competitor_capacity.py', 'competitor_research.py', 'competitor_feed.py',
@@ -46,8 +57,9 @@ jobs:
                   if len(archive.namelist()) != len(expected) or set(archive.namelist()) != expected:
                       raise SystemExit('Collector package does not match the approved file list')
                   archive.extractall(directory)
+                  stage = 'run_collector'
                   subprocess.run(['python3','run.py'], cwd=directory, check=True, timeout=52*60)
-          except Exception:
-              print('Survey or delivery failed; contact the operator if it persists')
+          except Exception as error:
+              print('Survey failed:', stage, type(error).__name__, flush=True)
               raise SystemExit(1)
           PY
